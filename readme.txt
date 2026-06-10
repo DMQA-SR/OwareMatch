@@ -39,10 +39,10 @@ Our experiments use the following datasets:
 ```bash
 ./data/imagenet_30/
 ```
-
 4. **Unseen OOD**
    - Must be downloaded manually from the [CSI repository](https://github.com/alinlab/CSI).
 ## Running Experiments
+
 
 Replace `$seed` with your desired random seed and `$gpu_id` with the GPU device ID.
 
