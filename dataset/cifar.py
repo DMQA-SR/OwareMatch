@@ -2,8 +2,8 @@ import logging
 import math
 import os
 import random
-import pickle
-
+import torch
+from torch.utils.data.dataset import Subset
 import numpy as np
 from PIL import Image
 from torchvision import datasets
@@ -17,9 +17,6 @@ logger = logging.getLogger(__name__)
 __all__ = ['cifar10_mean', 'cifar10_std', 'cifar100_mean', 'cifar100_std', 'normal_mean',
            'normal_std', 'TransformFixMatch', 'TransformFixMatch_Imagenet',
            'TransformFixMatch_Imagenet_Weak', 'TransformFixMatch_TinyImagenet_Weak', 'TransformOpenMatch', 'TransformLabeled']
-### Enter Path of the data directory.
-DATA_PATH = '../data'
-
 cifar10_mean = (0.4914, 0.4822, 0.4465)
 cifar10_std = (0.2471, 0.2435, 0.2616)
 cifar100_mean = (0.5071, 0.4867, 0.4408)
@@ -150,65 +147,6 @@ def get_cifar(args, norm=True):
                 f"Test samples: {len(test_dataset)}")
     return train_labeled_dataset, train_unlabeled_dataset, \
            test_dataset, val_dataset
-
-def _load_tinyimagenet(path:str):
-    data_path = os.path.join(path, 'tiny-imagenet')
-    splits = {}
-    for mode in ['train', 'val']:
-        with open(os.path.join(data_path,f'{mode}.pickle'),'rb') as f:
-            tv_data = pickle.load(f)
-            tv_data["targets"] = np.array(tv_data["targets"], dtype=np.int64)
-            splits[mode] = tv_data
-
-    return splits.values()
-
-def get_tinyimagenet(args, norm=True):
-    trainset, testset = _load_tinyimagenet(args.root)
-    
-    train_data, train_targets = trainset['images'], trainset['targets']
-    test_data, test_targets = testset['images'], testset['targets']
-
-    args.num_classes = 100
-    train_targets[np.where(train_targets >= args.num_classes)[0]] = args.num_classes
-    test_targets[np.where(test_targets >= args.num_classes)[0]] = args.num_classes
-    tot_class = 101
-    num_unlabeled = 40000
-
-    if args.ratio != 0.0:
-        assert args.num_labeled == 100
-        args.num_val = 50
-    
-    train_labeled_idxs, train_unlabeled_idxs, val_idxs = \
-        split_l_u(args, train_targets, tot_class, num_unlabeled)
-        #x_u_split(args, base_dataset.targets) 
-    
-    mean = normal_mean
-    std = normal_std
-
-    ## This function will be overwritten in trainer.py
-    norm_func_labeled = TransformLabeled(mean=mean, std=std, norm=norm)
-    norm_func = TransformFixMatch_TinyImagenet(mean=mean, std=std,
-                                           norm=norm, size_image=32)
-
-    dataset_labeled = TinyImageFolder(train_data, train_targets, transform=norm_func_labeled, index_list=train_labeled_idxs)
-    dataset_unlabeled = TinyImageFolder(train_data, train_targets, transform=norm_func, index_list=train_unlabeled_idxs)
-
-    test_transform = transforms.Compose([
-        transforms.Resize(32),
-        transforms.ToTensor(),
-        transforms.Normalize(mean=mean, std=std)
-    ])
-
-    dataset_val = TinyImageFolder(train_data, train_targets, transform=test_transform, index_list=val_idxs)
-    dataset_test = TinyImageFolder(test_data, test_targets, transform=test_transform)
-    unique_labeled = np.unique(train_labeled_idxs)
-    val_labeled = np.unique(val_idxs)
-    logger.info(f"Labeled examples: {len(unique_labeled)} | "
-                f"Unlabeled examples: {len(train_unlabeled_idxs)} | "
-                f"Valdation samples: {len(val_labeled)} | "
-                f"Test samples: {len(dataset_test)}")
-    return dataset_labeled, dataset_unlabeled, dataset_test, dataset_val
-
 
 def get_imagenet(args, norm=True):
     mean = normal_mean
@@ -602,8 +540,8 @@ class CIFAR100FIX(datasets.CIFAR100):
                                   18, 1, 2, 15, 6, 0, 17, 8, 14, 13])
         self.course_labels = coarse_labels[self.targets]
         self.targets = np.array(self.targets)
-        labels_unknown = self.targets[np.where(self.course_labels > num_super)[0]]
-        labels_known = self.targets[np.where(self.course_labels <= num_super)[0]]
+        labels_unknown = self.targets[np.where(self.course_labels >= num_super)[0]]
+        labels_known = self.targets[np.where(self.course_labels < num_super)[0]]
         unknown_categories = np.unique(labels_unknown)
         known_categories = np.unique(labels_known)
 
@@ -710,8 +648,14 @@ def get_transform(mean, std, image_size=None):
 
     return train_transform, test_transform
 
+def set_random_seed(seed):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed(seed)
 
-def get_ood(dataset, id, test_only=False, image_size=None):
+def get_ood(dataset, id, root, image_size=None):
+    DATA_PATH = root
     image_size = (32, 32, 3) if image_size is None else image_size
     if id == "cifar10":
         mean = cifar10_mean
@@ -719,7 +663,7 @@ def get_ood(dataset, id, test_only=False, image_size=None):
     elif id == "cifar100":
         mean = cifar100_mean
         std = cifar100_std
-    elif "imagenet"  in id or id == "tiny":
+    elif "imagenet" in id:
         mean = normal_mean
         std = normal_std
 
@@ -746,37 +690,40 @@ def get_ood(dataset, id, test_only=False, image_size=None):
         test_dir = os.path.join(DATA_PATH, 'Imagenet_fix')
         test_set = datasets.ImageFolder(test_dir, transform=test_transform)
 
-    elif dataset == 'tinyimagenet':
-        test_dir = os.path.join(DATA_PATH, 'Imagenet_fix')
-        test_set = datasets.ImageFolder(test_dir, transform=test_transform)
 
     elif dataset == 'stanford_dogs':
         test_dir = os.path.join(DATA_PATH, 'stanford_dogs')
         test_set = datasets.ImageFolder(test_dir, transform=test_transform)
-
+        
     elif dataset == 'cub':
-        test_dir = os.path.join(DATA_PATH, 'cub')
+        test_dir = os.path.join(DATA_PATH, 'CUB_200_2011/CUB_200_2011/images')
         test_set = datasets.ImageFolder(test_dir, transform=test_transform)
 
     elif dataset == 'flowers102':
         test_dir = os.path.join(DATA_PATH, 'flowers102')
         test_set = datasets.ImageFolder(test_dir, transform=test_transform)
 
-    elif dataset == 'food_101':
-        test_dir = os.path.join(DATA_PATH, 'food-101', 'images')
-        test_set = datasets.ImageFolder(test_dir, transform=test_transform)
 
     elif dataset == 'caltech_256':
-        test_dir = os.path.join(DATA_PATH, 'caltech-256')
+        test_dir = os.path.join(DATA_PATH, 'caltech_256/256_ObjectCategories')
         test_set = datasets.ImageFolder(test_dir, transform=test_transform)
 
     elif dataset == 'dtd':
-        test_dir = os.path.join(DATA_PATH, 'dtd')
+        test_dir = os.path.join(DATA_PATH, 'dtd/images')
         test_set = datasets.ImageFolder(test_dir, transform=test_transform)
 
-    elif dataset == 'pets':
-        test_dir = os.path.join(DATA_PATH, 'pets')
+    elif dataset == 'places365':
+        test_dir = os.path.join(DATA_PATH, 'places')
         test_set = datasets.ImageFolder(test_dir, transform=test_transform)
+    
+    elif dataset == 'sun':
+        test_dir = os.path.join(DATA_PATH, 'sun')
+        test_set = datasets.ImageFolder(test_dir, transform=test_transform)
+    
+    elif dataset == 'inaturalist':
+        test_dir = os.path.join(DATA_PATH, 'inaturalist')
+        test_set = datasets.ImageFolder(test_dir, transform=test_transform)
+            
 
     return test_set
 
@@ -784,5 +731,4 @@ DATASET_GETTERS = {
                    'cifar10': get_cifar,
                    'cifar100': get_cifar,
                    'imagenet': get_imagenet,
-                   'tinyimagenet': get_tinyimagenet,
                    }
