@@ -107,10 +107,15 @@ If you use this code in your research, please cite the corresponding paper:
 
 ```bibtex
 @article{owarematch,
-  title={OwareMatch: Transferring Open-Set Knowledge for Open-Set Semi-Supervised Learning},
-  author={Saerin Lim and Seoung Bum Kim},
-  journal={},
-  year={}
+title = {OwareMatch: Transferring open-set knowledge for open-set semi-supervised learning},
+journal = {Pattern Recognition},
+volume = {186},
+pages = {115473},
+year = {2027},
+issn = {0031-3203},
+doi = {https://doi.org/10.1016/j.patcog.2026.115473},
+url = {https://www.sciencedirect.com/science/article/pii/S0031320326024362},
+author = {Saerin Lim and Seoung Bum Kim}
 }
 ```
 
