@@ -17,82 +17,89 @@ OwareMatch is a method for open-set semi-supervised learning (OSSL), designed to
 - torchmetrics
 - pillow
 
-You can install the main dependencies with:
-
 ```bash
 pip install torch==1.11.0 torchvision==0.12.0 tensorboard numpy pandas tqdm scikit-learn torchmetrics pillow
 ```
 
 ## Datasets
 
-Our experiments use the following datasets:
+All datasets are read from `./data` (change with `--root`).
 
-1. **CIFAR-10**
-   - Automatically downloaded when running the code.
+1. **CIFAR-10 / CIFAR-100**: downloaded automatically.
+2. **ImageNet-30**: download from the [CSI repository](https://github.com/alinlab/CSI) and place the images in `./data/imagenet_30imagenet_30/` (paths are listed in `./filelist`).
+3. **Unseen OOD datasets** (evaluation only). SVHN is downloaded automatically; the others must be placed as below. Missing datasets are skipped with a warning.
 
-2. **CIFAR-100**
-   - Automatically downloaded when running the code.
-
-3. **ImageNet30**
-   - Must be downloaded manually from the [CSI repository](https://github.com/alinlab/CSI).
-   - Place the downloaded images in:
-```bash
-./data/imagenet_30/
 ```
-4. **Unseen OOD**
-   - Must be downloaded manually from the [CSI repository](https://github.com/alinlab/CSI).
+data/
+├── LSUN_fix/                          # LSUN
+├── Imagenet_fix/                      # ImageNet (for CIFAR models)
+├── places/                            # Places365
+├── sun/                               # SUN
+├── inaturalist/                       # iNaturalist
+├── dtd/images/                        # DTD
+├── CUB_200_2011/CUB_200_2011/images/  # CUB-200
+├── flowers102/                        # Flowers-102
+├── caltech_256/256_ObjectCategories/  # Caltech-256
+└── stanford_dogs/                     # Stanford Dogs
+```
+
+LSUN, ImageNet (fix) and the other unseen OOD sets follow the [CSI repository](https://github.com/alinlab/CSI) and [OpenOOD benchmark repository](https://github.com/jingkang50/openood).
+
 ## Running Experiments
 
-
-Replace `$seed` with your desired random seed and `$gpu_id` with the GPU device ID.
+Replace `$seed` with the random seed and `$gpu_id` with the GPU device ID. `run.sh` runs all settings for seeds 0, 1, 2.
 
 ### CIFAR-10 (6 ID classes / 4 OOD classes)
 
 ```bash
-python main.py --seed=$seed --data=cifar10 --num-labeled=25 --mu=7 --gpu-id=$gpu_id --arch=wideresnet
+python main.py --seed=$seed --dataset=cifar10 --num-labeled=25 --mu=7 --gpu-id=$gpu_id --arch=wideresnet
 ```
 
 ### CIFAR-100 (55 ID classes / 45 OOD classes)
 
 ```bash
-python main.py --seed=$seed --data=cifar100 --num-labeled=25 --mu=7 --gpu-id=$gpu_id --num-super=11 --arch=wideresnet
+python main.py --seed=$seed --dataset=cifar100 --num-labeled=25 --mu=7 --gpu-id=$gpu_id --num-super=11 --arch=wideresnet
 ```
 
 ### CIFAR-100 (80 ID classes / 20 OOD classes)
 
 ```bash
-python main.py --seed=$seed --data=cifar100 --num-labeled=25 --mu=7 --gpu-id=$gpu_id --num-super=16 --arch=wideresnet
+python main.py --seed=$seed --dataset=cifar100 --num-labeled=25 --mu=7 --gpu-id=$gpu_id --num-super=16 --arch=wideresnet
 ```
 
-### ImageNet30 (20 ID classes / 10 OOD classes)
-
-Make sure the training and test images are placed in `./data/imagenet_30/` before running:
+### ImageNet-30 (20 ID classes / 10 OOD classes)
 
 ```bash
-python main.py --seed=$seed --data=imagenet --mu=7 --gpu-id=$gpu_id --arch=resnet
+python main.py --seed=$seed --dataset=imagenet --mu=7 --gpu-id=$gpu_id --arch=resnet
 ```
 
-## Training Procedure
+### Evaluation only
 
-Each dataset configuration requires **two steps**:
+Evaluate the saved `model_best_val.pth.tar` (best validation accuracy) of an experiment on the test set and all unseen OOD datasets:
 
-1. Run `main.py`
-2. Run `main_retrain.py`
+```bash
+python main.py --seed=$seed --dataset=cifar10 --num-labeled=25 --gpu-id=$gpu_id --eval_only=1
+```
 
-Please make sure to complete both steps for each experiment setting.
+Results are appended to `./result/results_{dataset}_{num_labeled}[_{num_super}].csv`.
+
+## Hyperparameters
+
+| Flag | Default | Description |
+|---|---|---|
+| `--threshold` | 0.95 | confidence threshold τ |
+| `--start_ent` | 100 | epoch to start detector entropy minimization (E_start) |
+| `--lambda_u` | 1.0 | weight of OOD-aware consistency loss |
+| `--lambda_con` | 1.0 | weight of detector soft consistency loss |
+| `--lambda_ent` | 0.1 | weight of detector entropy minimization loss |
+| `--agg` | `lse` | aggregation of the unknown logit (`lse`, `sum`, `mean`, `max`) |
+| `--T_lse` | 1.0 | temperature of the LSE aggregation |
+| `--ratio` | 0.0 | OOD mismatch ratio of the unlabeled set |
 
 ## Architectures
 
-Different architectures are used depending on the dataset:
-
-- **WideResNet** for CIFAR-10 and CIFAR-100
-- **ResNet** for ImageNet30
-
-## Notes
-
-- CIFAR-10 and CIFAR-100 are downloaded automatically.
-- ImageNet30 must be prepared manually before training.
-- Please set the random seed and GPU ID explicitly for reproducibility.
+- **WideResNet-28-2** for CIFAR-10 and CIFAR-100
+- **ResNet-18** for ImageNet-30
 
 ## Citation
 
